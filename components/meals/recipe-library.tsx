@@ -11,11 +11,12 @@ const fieldClass = "mt-1 min-h-11 w-full rounded-xl border border-cc-line px-3 p
 const primaryClass = "min-h-11 rounded-xl bg-sky px-4 py-2 font-semibold text-white disabled:opacity-50";
 const secondaryClass = "min-h-11 rounded-xl bg-cc-cream px-4 py-2 font-semibold";
 
-export default function RecipeLibrary({ recipes, familyId, onSave, onClose }: {
+export default function RecipeLibrary({ recipes, familyId, onSave, onClose, onSubmitRecipe }: {
   recipes: MealRecipe[];
   familyId: string;
   onSave: (recipe: MealRecipe) => void;
   onClose: () => void;
+  onSubmitRecipe: () => void;
 }) {
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<MealRecipe | null>(null);
@@ -28,7 +29,7 @@ export default function RecipeLibrary({ recipes, familyId, onSave, onClose }: {
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || saving) return;
+    if (!draft?.id || saving) return;
     const fields = new FormData(event.currentTarget);
     const attachment = new FormData();
     if (htmlFile) attachment.set("html", htmlFile);
@@ -36,7 +37,7 @@ export default function RecipeLibrary({ recipes, familyId, onSave, onClose }: {
     setSaving(true);
     setError("");
     try {
-      const recipe = await saveMealRecipe(familyId, draft.id || null, {
+      const recipe = await saveMealRecipe(familyId, draft.id, {
         name: String(fields.get("name")),
         emoji: String(fields.get("emoji")).trim() || null,
         recipe_url: String(fields.get("link")),
@@ -68,7 +69,7 @@ export default function RecipeLibrary({ recipes, familyId, onSave, onClose }: {
         className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6"
       >
         <h2 id="recipe-library-title" className="mb-4 text-xl font-bold">
-          {draft ? (draft.id ? "Edit recipe" : "Add recipe") : "Recipe library"}
+          {draft ? "Edit recipe" : "Recipe library"}
         </h2>
         {draft ? (
           <form onSubmit={handleSave}>
@@ -125,7 +126,7 @@ export default function RecipeLibrary({ recipes, familyId, onSave, onClose }: {
             <div className="flex flex-wrap gap-2">
               <button className={secondaryClass} onClick={onClose}>Close</button>
               {selectedRecipe && <button className={secondaryClass} onClick={() => setDraft(selectedRecipe)}>Edit recipe</button>}
-              <button className={primaryClass} onClick={() => setDraft({ id: "", name: "", emoji: null, recipe_url: null, ingredients: [] })}>Add recipe</button>
+              <button className={primaryClass} onClick={onSubmitRecipe}>Submit a recipe</button>
             </div>
           </>
         )}

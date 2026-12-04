@@ -1,5 +1,5 @@
 export const RECIPE_HTML_MAX_BYTES = 524288;
-export const MEAL_RECIPE_FIELDS = "id,name,emoji,recipe_url,ingredients,instructions,instructions_html_name";
+export const MEAL_RECIPE_FIELDS = "id,name,emoji,recipe_url,ingredients,instructions,instructions_html_name,review_id,description";
 export const MEAL_PLAN_FIELDS = "id,family_id,date,slot,name,emoji,recipe_url,ingredients,instructions,instructions_html_name,created_at";
 
 // The iframe has an opaque origin. Only inline presentation and embedded assets load.

@@ -1,4 +1,5 @@
 import RecipeHtmlInstructions from "./recipe-html-instructions";
+import ReviewPhoto from "./review-photo";
 import { useState } from "react";
 import type { MealRecipe } from "@/lib/types";
 
@@ -18,7 +19,7 @@ export default function RecipePicker({ recipes, selectedRecipe, onSelect, disabl
   if (!recipes.length) {
     return (
       <p className="mb-4 rounded-xl bg-cc-cream p-4 text-sm text-cc-ink-dim">
-        {library ? "No saved recipes yet. Add a recipe to get started." : "Your recipe library is empty. Add a recipe from Meals or save a custom meal to the library."}
+        Your recipe library is empty. Submit a recipe for family review to get started.
       </p>
     );
   }
@@ -54,7 +55,9 @@ export default function RecipePicker({ recipes, selectedRecipe, onSelect, disabl
       </div>
       {selectedRecipe && (
         <div className="mt-3 rounded-xl border border-cc-line p-3 text-sm">
+          {selectedRecipe.review_id && <ReviewPhoto reviewId={selectedRecipe.review_id} title={selectedRecipe.name} />}
           <p className="wrap-break-word font-semibold">{selectedRecipe.name}</p>
+          {selectedRecipe.description && <p className="mt-1 whitespace-pre-wrap wrap-break-word text-cc-ink-dim">{selectedRecipe.description}</p>}
           {selectedRecipe.ingredients.length > 0 && (
             <ul className="mt-1 max-h-28 list-disc overflow-y-auto pl-5 text-cc-ink-dim">
               {selectedRecipe.ingredients.map((ingredient, index) => <li key={index} className="wrap-break-word">{ingredient}</li>)}

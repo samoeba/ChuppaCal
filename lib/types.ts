@@ -143,11 +143,23 @@ export interface MealPlan {
 export interface MealRecipe {
   id: string;
   name: string;
+  review_id?: string | null;
+  description?: string | null;
   emoji: string | null;
   recipe_url: string | null;
   instructions?: string | null;
   instructions_html_name?: string | null;
   ingredients: string[];
+}
+
+export interface RecipeReview {
+  id: string;
+  title: string;
+  description: string;
+  submitted_by: string;
+  submitted_name: string;
+  status: "pending" | "approved" | "declined";
+  created_at: string;
 }
 
 export interface List {

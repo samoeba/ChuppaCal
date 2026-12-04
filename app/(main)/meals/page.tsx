@@ -1,6 +1,6 @@
 import { MEAL_PLAN_FIELDS, MEAL_RECIPE_FIELDS } from "@/lib/recipe-html";
 import MealBoard from "@/components/meals/meal-board";
-import type { MealPlan, MealRecipe, MealSlot } from "@/lib/types";
+import type { MealPlan, MealRecipe, MealSlot, RecipeReview } from "@/lib/types";
 import { loadFamily } from "@/lib/load-family";
 import { readAllRows } from "@/lib/pagination";
 import { familyTimeZone } from "@/lib/time-zone";
@@ -20,11 +20,11 @@ export default async function MealsPage({
 }: {
   searchParams: Promise<{ week?: string }>;
 }) {
-  const [{ week }, { supabase, family }] = await Promise.all([searchParams, loadFamily()]);
+  const [{ week }, { supabase, family, userId }] = await Promise.all([searchParams, loadFamily()]);
   const weekStart = startOfWeek(parseDate(week, familyTimeZone(family.settings.time_zone)));
   const weekEnd = addDays(weekStart, 6);
 
-  const [{ data: meals, error: mealsError }, recipes] = await Promise.all([
+  const [{ data: meals, error: mealsError }, recipes, reviews] = await Promise.all([
     supabase
       .from("meal_plans")
       .select(MEAL_PLAN_FIELDS)
@@ -45,6 +45,20 @@ export default async function MealsPage({
       if (error === recipeLibraryPending) return null;
       throw error;
     }),
+    readAllRows<RecipeReview>(async (from, to) => {
+      const result = await supabase.from("recipe_reviews")
+        .select("id,title,description,submitted_by,submitted_name,status,created_at")
+        .eq("family_id", family.id)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to);
+      if (["PGRST205", "42P01", "42703"].includes(result.error?.code ?? "")) throw recipeLibraryPending;
+      return result;
+    }).catch((error: unknown) => {
+      if (error === recipeLibraryPending) return [];
+      throw error;
+    }),
   ]);
   if (mealsError) throw new Error("Could not load meal plans");
 
@@ -60,6 +74,8 @@ export default async function MealsPage({
       key={localDateStr(weekStart)}
       meals={(meals ?? []) as MealPlan[]}
       recipes={recipes}
+      reviews={reviews}
+      currentUserId={userId}
       mealSlots={mealSlots}
       familyId={family.id}
       weekStartStr={localDateStr(weekStart)}

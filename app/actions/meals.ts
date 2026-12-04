@@ -32,15 +32,13 @@ export async function saveMealRecipe(
   attachment?: FormData,
 ): Promise<MealRecipe> {
   const { supabase, familyId: verifiedFamilyId } = await requireFamilyContext(familyId);
+  if (recipeId === null) throw new Error("Submit a new recipe for family review first.");
   const recipe = {
     ...recipeDetails(details.name, details.emoji, details.recipe_url ?? "", details.ingredients, details.instructions ?? ""),
     ...await recipeHtmlUpload(attachment),
   };
-  const table = supabase.from("meal_recipes");
-  const query = recipeId === null
-    ? table.insert({ ...recipe, family_id: verifiedFamilyId })
-    : table.update(recipe).eq("id", requireId(recipeId)).eq("family_id", verifiedFamilyId);
-  const { data, error } = await query.select(MEAL_RECIPE_FIELDS).single();
+  const { data, error } = await supabase.from("meal_recipes").update(recipe)
+    .eq("id", requireId(recipeId)).eq("family_id", verifiedFamilyId).select(MEAL_RECIPE_FIELDS).single();
   if (error?.code === "23505") throw new Error("A recipe with that name already exists");
   if (error || !data) throw new Error(error?.message ?? "Could not save recipe");
   revalidatePath("/meals");

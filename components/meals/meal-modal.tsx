@@ -67,7 +67,7 @@ export default function MealModal({ date, slot, meal, recipes, familyId, onSave,
     try {
       const saved = useSavedRecipe && selectedRecipe
         ? await planSavedRecipe(familyId, selectedRecipe.id, date, slot)
-        : await setMeal(familyId, date, slot, name.trim(), emoji, recipeUrl, ingredientLines(), recipes !== null && saveRecipe, recipes === null ? undefined : instructions);
+        : await setMeal(familyId, date, slot, name.trim(), emoji, recipeUrl, ingredientLines(), Boolean(matchesRecipeName && saveRecipe), recipes === null ? undefined : instructions);
       onSave(saved);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save");
@@ -160,7 +160,7 @@ export default function MealModal({ date, slot, meal, recipes, familyId, onSave,
               type="text"
               aria-label="Meal name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => { setName(e.target.value); setSaveRecipe(false); }}
               onKeyDown={(e) => e.key === "Enter" && handleSave()}
               placeholder="What's cooking?"
               className="w-full border border-slate-200 rounded-xl px-4 py-3 text-lg mb-4 focus:outline-none focus:ring-2 focus:ring-sky"
@@ -199,9 +199,9 @@ export default function MealModal({ date, slot, meal, recipes, familyId, onSave,
               <p className="text-sm mb-2">Add these {ingredientLines().length} ingredients. Exact duplicates already unchecked on the list will be skipped.</p>
               {lists.length ? <><select aria-label="Destination grocery list" value={listId} onChange={(e) => setListId(e.target.value)} className="w-full min-h-11 border rounded-lg px-2">{lists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}</select><button disabled={saving} onClick={addIngredients} className="min-h-11 px-3 underline">Confirm add</button></> : <p>Create a list on the Lists page first.</p>}
             </div>}
-            {recipes !== null && <label className="mb-3 flex min-h-11 items-center gap-3 rounded-xl bg-cc-cream px-3 py-2 text-sm font-semibold">
+            {matchesRecipeName && <label className="mb-3 flex min-h-11 items-center gap-3 rounded-xl bg-cc-cream px-3 py-2 text-sm font-semibold">
               <input type="checkbox" checked={saveRecipe} onChange={(event) => setSaveRecipe(event.target.checked)} className="size-5 shrink-0 accent-sky" />
-              {matchesRecipeName ? "Update recipe in the library" : "Save to recipe library"}
+              Update recipe in the library
             </label>}
           </fieldset>
         )}

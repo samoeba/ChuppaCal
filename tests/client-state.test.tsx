@@ -10,11 +10,12 @@ const actions = vi.hoisted(() => ({ clear: vi.fn(), remove: vi.fn(), edit: vi.fn
 const { setMeal, planSavedRecipe, saveMealRecipe } = vi.hoisted(() => ({ setMeal: vi.fn(), planSavedRecipe: vi.fn(), saveMealRecipe: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/app/actions/lists", () => ({ clearCompleted: actions.clear, deleteItem: actions.remove, seedDefaultsIfEmpty: actions.seed, toggleItem: vi.fn(), editItem: actions.edit, addItem: vi.fn() }));
+vi.mock("@/app/actions/recipe-reviews", () => ({ submitRecipeReview: vi.fn(), decideRecipeReview: vi.fn() }));
 vi.mock("@/app/actions/meals", () => ({ setMeal, planSavedRecipe, saveMealRecipe, deleteMeal: vi.fn(), mealToGrocery: vi.fn() }));
 vi.mock("@/app/actions/chores", () => ({ createStarReward: actions.reward, updateStarReward: vi.fn(), deleteStarReward: vi.fn() }));
 const list: List = { id: "list", family_id: "family", name: "Groceries", emoji: "🛒", color: "#112233", sort_order: 0, created_at: "" };
 const item: ListItem = { id: "item", family_id: "family", list_id: "list", text: "Milk", checked: false, sort_order: 0, created_at: "" };
-const mealBoardProps = { familyId: "family", weekStartStr: "2026-09-21", mealSlots: { breakfast: false, lunch: false, dinner: true, snack: false } };
+const mealBoardProps = { reviews: [], currentUserId: "user", familyId: "family", weekStartStr: "2026-09-21", mealSlots: { breakfast: false, lunch: false, dinner: true, snack: false } };
 beforeEach(() => { vi.resetAllMocks(); vi.spyOn(window, "confirm").mockReturnValue(true); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -93,19 +94,21 @@ it("defaults to saved recipes and schedules the selected recipe with its ingredi
   expect((editor.getByRole("textbox", { name: /instructions/i }) as HTMLTextAreaElement).value).toBe("Boil pasta.\nAdd tomatoes.");
   expect(editor.getByRole("button", { name: /add ingredients to a list/i })).toBeTruthy();
 });
-it.each([false, true])("supports a custom meal with recipe saving set to %s", async (saveRecipe) => {
+it.each([false, true])("only offers a library update for an existing matching recipe (%s)", async (matching) => {
   setMeal.mockResolvedValue({ id: "meal", date: "2026-09-21", slot: "dinner", name: "Soup" });
-  render(<MealBoard {...mealBoardProps} meals={[]} recipes={[]} />);
+  const recipes = matching ? [{ id: "soup", name: "Soup", ingredients: [], emoji: null, recipe_url: null }] : [];
+  render(<MealBoard {...mealBoardProps} meals={[]} recipes={recipes} />);
   fireEvent.click(screen.getAllByRole("button", { name: /plan meal/i })[0]);
   const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByText(/your recipe library is empty/i)).toBeTruthy();
+  if (!matching) expect(dialog.getByText(/your recipe library is empty/i)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Custom meal" }));
   fireEvent.change(dialog.getByRole("textbox", { name: "Meal name" }), { target: { value: "Soup" } });
   fireEvent.change(dialog.getByRole("textbox", { name: /ingredients/i }), { target: { value: "Broth\nBeans" } });
-  if (saveRecipe) fireEvent.click(dialog.getByRole("checkbox", { name: "Save to recipe library" }));
+  if (matching) fireEvent.click(dialog.getByRole("checkbox", { name: "Update recipe in the library" }));
+  else expect(dialog.queryByRole("checkbox")).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Save meal" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(setMeal).toHaveBeenCalledWith("family", "2026-09-21", "dinner", "Soup", null, "", ["Broth", "Beans"], saveRecipe, "");
+  expect(setMeal).toHaveBeenCalledWith("family", "2026-09-21", "dinner", "Soup", null, "", ["Broth", "Beans"], matching, "");
 });
 it("keeps custom meal planning available while the recipe migration is pending", async () => {
   setMeal.mockResolvedValue({ id: "meal", date: "2026-09-21", slot: "dinner", name: "Soup" });
@@ -128,40 +131,33 @@ it("keeps reward form data and displays server failures", async () => {
   expect((screen.getByRole("textbox", { name: "Reward name" }) as HTMLInputElement).value).toBe("Ice cream");
 });
 
-it("creates, views, and edits an unscheduled recipe in the library", async () => {
+it("edits approved recipe instructions and attachments without scheduling a meal", async () => {
   const recipe = {
     id: "recipe", name: "Soup", emoji: null, recipe_url: "https://example.com/soup",
     ingredients: ["Broth", "Beans"], instructions: null,
   };
-  saveMealRecipe.mockResolvedValueOnce(recipe).mockResolvedValueOnce({ ...recipe, instructions: "Heat broth.\nAdd beans." });
-  render(<MealBoard {...mealBoardProps} meals={[]} recipes={[]} />);
+  saveMealRecipe.mockResolvedValue({ ...recipe, instructions: "Heat broth.\nAdd beans." });
+  render(<MealBoard {...mealBoardProps} meals={[]} recipes={[recipe]} />);
   fireEvent.click(screen.getByRole("button", { name: "Recipe library" }));
   const dialog = within(screen.getByRole("dialog"));
-  fireEvent.click(dialog.getByRole("button", { name: "Add recipe" }));
-  fireEvent.change(dialog.getByLabelText("Recipe name"), { target: { value: recipe.name } });
-  fireEvent.change(dialog.getByLabelText(/Recipe link/), { target: { value: recipe.recipe_url } });
-  fireEvent.change(dialog.getByLabelText(/Ingredients/), { target: { value: "Broth\nBeans" } });
+  expect(dialog.queryByRole("button", { name: "Add recipe" })).toBeNull();
+  fireEvent.click(dialog.getByRole("radio", { name: "Soup" }));
+  expect(dialog.getByRole("link", { name: /Open recipe/ }).getAttribute("href")).toBe(recipe.recipe_url);
+  expect(dialog.getByText("Beans")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Edit recipe" }));
+  fireEvent.change(dialog.getByLabelText(/Instructions/), { target: { value: "Heat broth.\nAdd beans." } });
   const htmlFile = new File(["<h1>Soup</h1>"], "soup.html", { type: "text/html" });
   fireEvent.change(dialog.getByLabelText("Visual instructions (HTML file)"), { target: { files: [htmlFile] } });
   fireEvent.click(dialog.getByRole("button", { name: "Save recipe" }));
-  expect(await dialog.findByText("No instructions saved yet.")).toBeTruthy();
-  expect(dialog.getByRole("link", { name: /Open recipe/ }).getAttribute("href")).toBe(recipe.recipe_url);
-  expect(dialog.getByText("Beans")).toBeTruthy();
-  expect(saveMealRecipe).toHaveBeenNthCalledWith(1, "family", null, {
-    name: recipe.name, emoji: null, recipe_url: recipe.recipe_url, ingredients: recipe.ingredients, instructions: "",
-  }, expect.any(FormData));
-
-  expect(saveMealRecipe.mock.calls[0][3].get("html")).toBe(htmlFile);
-  fireEvent.click(dialog.getByRole("button", { name: "Edit recipe" }));
-  fireEvent.change(dialog.getByLabelText(/Instructions/), { target: { value: "Heat broth.\nAdd beans." } });
-  fireEvent.click(dialog.getByRole("button", { name: "Save recipe" }));
   expect(await dialog.findByText(/Heat broth/)).toBeTruthy();
-  expect(saveMealRecipe).toHaveBeenNthCalledWith(2, "family", recipe.id, {
+  expect(saveMealRecipe).toHaveBeenCalledWith("family", recipe.id, {
     name: recipe.name, emoji: null, recipe_url: recipe.recipe_url, ingredients: recipe.ingredients, instructions: "Heat broth.\nAdd beans.",
   }, expect.any(FormData));
+  expect(saveMealRecipe.mock.calls[0][3].get("html")).toBe(htmlFile);
   expect(setMeal).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getAllByRole("button", { name: /plan meal/i })[0]);
-  fireEvent.click(dialog.getByRole("radio", { name: "Soup" }));
-  expect(dialog.getByText(/Heat broth/)).toBeTruthy();
+  const picker = within(screen.getByRole("dialog"));
+  fireEvent.click(picker.getByRole("radio", { name: "Soup" }));
+  expect(picker.getByText(/Heat broth/)).toBeTruthy();
 });

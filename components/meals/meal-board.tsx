@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { MealPlan, MealRecipe, MealSlot } from "@/lib/types";
+import type { MealPlan, MealRecipe, MealSlot, RecipeReview } from "@/lib/types";
 import WeekNav from "./week-nav";
 import MealGrid from "./meal-grid";
 import MealModal from "./meal-modal";
 import RecipeLibrary from "./recipe-library";
+import RecipeReviews, { RecipeSubmission } from "./recipe-reviews";
 import { useServerState } from "@/lib/use-server-state";
 import { useFamilyRuntime } from "@/components/family-runtime";
 import { civilDate } from "@/lib/time-zone";
@@ -15,6 +16,8 @@ import { addDays, toDateParam } from "@/lib/calendar";
 interface Props {
   meals: MealPlan[];
   recipes: MealRecipe[] | null;
+  reviews: RecipeReview[];
+  currentUserId: string;
   mealSlots: Record<MealSlot, boolean>;
   familyId: string;
   weekStartStr: string;
@@ -34,12 +37,16 @@ function getWeekDays(weekStartStr: string): string[] {
   });
 }
 
-export default function MealBoard({ meals, recipes, mealSlots, familyId, weekStartStr }: Props) {
+export default function MealBoard({ meals, recipes, reviews, currentUserId, mealSlots, familyId, weekStartStr }: Props) {
   const { timeZone } = useFamilyRuntime();
   const router = useRouter();
   const [optMeals, setOptMeals] = useServerState(meals);
   const [savedRecipes, setSavedRecipes] = useServerState(recipes);
+  const [pendingReviews, setPendingReviews] = useServerState(reviews);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [view, setView] = useState<"plan" | "review">("plan");
+  const [submissionOpen, setSubmissionOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const [selectedCell, setSelectedCell] = useState<SelectedCell | null>(null);
 
   const weekDays = getWeekDays(weekStartStr);
@@ -72,38 +79,62 @@ export default function MealBoard({ meals, recipes, mealSlots, familyId, weekSta
     setSelectedCell(null);
   }
 
+  function openSubmission() {
+    setLibraryOpen(false);
+    setView("review");
+    setNotice("");
+    setSubmissionOpen(true);
+  }
+
+  const tool = "min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-cc-ink aria-pressed:bg-cc-ink aria-pressed:text-white hover:bg-cc-beige";
   return (
-    <div className="flex h-full flex-col pb-20">
+    <div className="flex min-h-full flex-col pb-6">
+      <header className="mb-2 flex flex-wrap items-center justify-between gap-3 px-2">
+        <h1 className="text-3xl font-bold">Meals</h1>
+        {savedRecipes !== null && <div role="group" aria-label="Meals views" className="flex flex-wrap gap-1 rounded-2xl border border-cc-line bg-white p-1">
+          <button aria-pressed={view === "plan"} onClick={() => setView("plan")} className={tool}>Meal plan</button>
+          <button aria-pressed={view === "review"} onClick={() => setView("review")} className={tool}>
+            Family review{pendingReviews.length > 0 && <span className="ml-2 rounded-full bg-sky-soft px-2 text-sky-deep"> {pendingReviews.length}</span>}
+          </button>
+          <button onClick={() => setLibraryOpen(true)} className={tool}>Recipe library</button>
+        </div>}
+      </header>
       {libraryOpen && savedRecipes !== null && (
         <RecipeLibrary
           recipes={savedRecipes}
           familyId={familyId}
+          onSubmitRecipe={openSubmission}
           onSave={(recipe) => setSavedRecipes((current) =>
             [...(current ?? []).filter(({ id }) => id !== recipe.id), recipe].sort((a, b) => a.name.localeCompare(b.name))
           )}
           onClose={() => setLibraryOpen(false)}
         />
       )}
-      <WeekNav
-        weekStartStr={weekStartStr}
-        onPrev={() => navigate(-1)}
-        onNext={() => navigate(1)}
-        onCurrentWeek={() => router.push("/meals")}
-      />
-      <MealGrid
-        meals={optMeals}
-        mealSlots={mealSlots}
-        weekDays={weekDays}
-        todayStr={todayStr}
-        onCellTap={handleCellTap}
-      />
-      {savedRecipes !== null && (
-        <button
-          onClick={() => setLibraryOpen(true)}
-          className="fixed bottom-24 right-4 z-30 min-h-12 rounded-2xl bg-sky px-5 py-3 font-semibold text-white shadow-lg active:opacity-80 md:bottom-6 md:right-6"
-        >
-          Recipe library
-        </button>
+      {submissionOpen && savedRecipes !== null && <RecipeSubmission onClose={() => setSubmissionOpen(false)} onSubmitted={() => {
+        setSubmissionOpen(false);
+        setNotice("Recipe submitted for family review.");
+        router.refresh();
+      }} />}
+      {view === "review" && savedRecipes !== null ? (
+        <RecipeReviews reviews={pendingReviews} currentUserId={currentUserId} onSubmit={openSubmission}
+          onDecision={(id) => setPendingReviews((rows) => rows.filter((row) => row.id !== id))}
+          notice={notice} onNotice={setNotice} />
+      ) : (
+        <>
+          <WeekNav
+            weekStartStr={weekStartStr}
+            onPrev={() => navigate(-1)}
+            onNext={() => navigate(1)}
+            onCurrentWeek={() => router.push("/meals")}
+          />
+          <MealGrid
+            meals={optMeals}
+            mealSlots={mealSlots}
+            weekDays={weekDays}
+            todayStr={todayStr}
+            onCellTap={handleCellTap}
+          />
+        </>
       )}
       {selectedCell && (
         <MealModal

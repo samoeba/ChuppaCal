@@ -51,23 +51,38 @@ try {
   file("tests/database/workflows.sql");
   file("tests/database/calendar-meals.sql");
   file("tests/database/meal-recipes.sql");
+  file("tests/database/recipe-reviews.sql");
   file("tests/database/screensaver.sql");
-  const redemption = (requestId) => new Promise((resolveResult, reject) => {
+  const concurrentQuery = (query) => new Promise((resolveResult, reject) => {
     const child = spawn(join(bin, "psql"), ["-X", "-q", "-v", "ON_ERROR_STOP=1"], { env, stdio: ["pipe","pipe","pipe"] });
     let error = "";
     child.stderr.on("data", (chunk) => { error += chunk; });
     child.on("error", reject);
     child.on("exit", (status) => resolveResult({ status, error }));
-    child.stdin.end(`set role authenticated; set request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001'; select public.cc_redeem_reward('60000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002','${requestId}');`);
+    child.stdin.end(query);
   });
+  const redemption = (requestId) => concurrentQuery(`set role authenticated; set request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001'; select public.cc_redeem_reward('60000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002','${requestId}');`);
   const race = await Promise.all([redemption("70000000-0000-0000-0000-000000000001"), redemption("70000000-0000-0000-0000-000000000002")]);
   if (race.filter((result) => result.status === 0).length !== 1 || !race.some((result) => result.error.includes("Not enough stars"))) throw new Error("Concurrent redemption guard failed");
   sql("select public.cc_test_assert((select count(*)=1 from public.star_redemptions),'one concurrent redemption');");
+  const reviewId = "90000000-0000-0000-0000-000000000010";
+  const submit = `set role authenticated; set request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+    select public.cc_submit_recipe_review('${reviewId}', 'Racing approvals', 'A race fixture', public.cc_test_recipe_photo());`;
+  const submissions = await Promise.all([concurrentQuery(submit), concurrentQuery(submit)]);
+  if (submissions.some(({ status }) => status !== 0)) throw new Error("Concurrent submission retry failed");
+  const decide = (approve) => concurrentQuery(`set role authenticated; set request.jwt.claim.sub = '10000000-0000-0000-0000-000000000004';
+    select public.cc_decide_recipe_review('${reviewId}',${approve});`);
+  const decisions = await Promise.all([decide(true), decide(false)]);
+  if (decisions.filter(({status}) => status === 0).length !== 1 || !decisions.some(({error}) => error.includes("already been reviewed"))) {
+    throw new Error("Concurrent recipe decisions did not settle exactly once");
+  }
+  sql(`select public.cc_test_assert((select (status = 'approved') = exists(select 1 from public.meal_recipes where review_id = '${reviewId}')
+    and status <> 'pending' from public.recipe_reviews where id = '${reviewId}'), 'bank admission matches the winning review decision');`);
   // Test an actual dump/restore of this disposable database, not a claimed production backup.
   run("pg_dump", ["--format=custom", "--file", join(directory,"test.dump")]);
   sql("create database restored;");
   run("pg_restore", ["--exit-on-error", "--dbname=restored", join(directory,"test.dump")]);
-  console.log("PASS: migrations, RLS/RPC invariants, atomic rollback, concurrent spending, and local dump/restore");
+  console.log("PASS: migrations, RLS/RPC invariants, atomic rollback, concurrent spending and recipe decisions, and local dump/restore");
 } finally {
   if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
   // Only the fresh, validated per-run temporary directory contains these disposable fixtures.

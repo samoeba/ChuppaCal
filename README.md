@@ -24,7 +24,7 @@ The intended IANA timezone defaults to `America/Chicago` until the household sel
 
 1. Use Node.js 22.20+; run `npm ci --ignore-scripts`.
 2. Copy `.env.example` to `.env.local` and enter **development** Supabase/Google credentials. Never commit real credentials. The service-role key is server-only and bypasses RLS.
-3. Use a separate Supabase development project. Apply `supabase/migrations/001`–`012` in filename order to a new empty project. **Never replay 003 against live data:** it drops the old chore-assignment model. The existing live project already has 005–009; do not replay them or assume the dashboard recorded CLI migration history. Apply 010 once to enable the private screensaver album. Apply 011 and then 012 before deploying the recipe library. The production workflow checks both and can apply either if it is pending. Migration 012 adds nullable instructions without a backfill. Check the target schema and migration history before applying pending files manually.
+3. Use a separate Supabase development project. Apply `supabase/migrations/001`–`014` in filename order to a new empty project. **Never replay 003 against live data:** it drops the old chore-assignment model. The existing live project already has 005–009; do not replay them or assume the dashboard recorded CLI migration history. Apply 010 once to enable the private screensaver album. Apply 011 and then 012 before deploying the recipe library. The production workflow checks both and can apply either if it is pending. Migration 012 adds nullable instructions without a backfill. Check the target schema and migration history before applying pending files manually.
 4. Configure Google sign-in in Supabase Auth and the separate Calendar OAuth callback (`/api/calendar/google/callback`) for each intended origin. The login account and connected calendar account can differ.
 5. Run `npm run dev` and open `http://localhost:3000`. Create a test family, add children, connect a test calendar, and try chores, meals, and lists.
 
@@ -65,6 +65,12 @@ Production is `https://chuppa-cal.vercel.app`. The September 27 direct deploymen
 [HEY's published sharing path](https://help.hey.com/article/829-share-a-hey-calendar) is a read-only ICS feed, not a verified CalDAV account integration. Voice/Alexa/Claude integration and offline writes are not implemented. Those require separate provider, credential, privacy and product decisions.
 
 
-Recipes support an optional visual instruction document. In the recipe library, add or edit a recipe and choose a UTF-8 HTML file up to 512 KB. Use a self-contained file with inline CSS and embedded images. The in-app viewer disables scripts, forms, and external resources. Replacing or removing the attachment takes effect when saving the recipe. Planned meals retain their own copy.
+## Family recipe reviews
+
+In Meals, open recipe reviews and suggest a dish with a photo, a title, and a short description. Another member signed into the same family with their own account can approve or decline it. One approval puts the dish in the recipe library and makes it available to the meal planner. A decline removes the suggestion from the queue. Previously saved recipes stay in the library.
+
+Open an approved recipe in the library to add ingredients, cooking instructions, a source link, or an optional UTF-8 HTML instruction file up to 512 KB. Use a self-contained HTML file with inline CSS and embedded images. The viewer disables scripts, forms, and external resources. Planned meals retain their own copy of the cooking instructions.
 
 Apply migration 013 after 012 before deploying HTML instruction support. It adds nullable HTML and filename columns to recipes and meal plans, plus a family-scoped function that copies saved recipes into meal plans atomically. Existing rows require no backfill. The production workflow can apply 013 with the HTML migration input and verifies its presence before deployment.
+
+Apply [the recipe review migration](supabase/migrations/014_recipe_reviews.sql) after 013 and before deploying the review-enabled clients. It introduces the private family queue and makes approval the only way to add a new bank entry.
